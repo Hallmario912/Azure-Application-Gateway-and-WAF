@@ -2,11 +2,11 @@
 
 ## Executive summary
 
-**The lab was deployed in West US 3 and [torn down](../screenshots/lab%20destroyed.png).** Terraform destroyed 39 resources. The figures below are historical planning scenarios. Actual billed cost and total runtime were not captured here.
+**The lab was deployed in West US 3 and [torn down](../screenshots/lab%20destroyed.png).** Terraform destroyed 39 resources. Azure Cost Management recorded **$10.19** for the lab resource group as of December 18, 2026. This is **$4.21 (70.4%) above** the modeled $5.98 three-hour estimate. Exact billable runtime and individual billing meters were not captured.
 
 Four `Standard_D2as_v7` VMs served the two routes. The Business Critical Gen5 pool used four vCores with zone redundancy disabled on the pool and both databases. The regional comparison records earlier candidate configurations. The [deployment log](troubleshooting/README.md) explains the changes.
 
-SQL compute accounted for about 61% of the modeled three-hour total ($3.65 of $5.98). For a routing-only exercise, omitting SQL would save the largest line item but remove the private connectivity test.
+SQL compute accounted for about 61% of the modeled three-hour total ($3.65 of $5.98); the SQL elastic pool accounted for **80.5% of the observed resource-group cost ($8.20 of $10.19)**. For a routing-only exercise, omitting SQL would save the largest line item but remove the private connectivity test.
 
 | Modeled West US 3 runtime scenario | Illustrative estimate |
 | --- | ---: |
@@ -15,6 +15,30 @@ SQL compute accounted for about 61% of the modeled three-hour total ($3.65 of $5
 | 730 hours (one month) | **about $1,455.44 plus Key Vault transaction charges** |
 
 The estimate includes the planned gateway, four VMs, SQL pool, networking, disks, and an illustrative monitoring/data-processing allowance. Variable charges depend on actual traffic and log volume. Rates and assumptions should be rechecked before deployment.
+
+## Actual cost reconciliation — December 18, 2026
+
+Azure Portal → Cost Management → Cost analysis → Resource groups → December 2026 → `rg-p22-xir9iu`.
+
+![Azure Cost Management shows the Project 22 resource group total of $10.19, including $8.20 for the SQL elastic pool and $1.41 for Application Gateway.](../screenshots/project-22-cost-breakdown.png)
+
+| Metric | USD |
+| --- | ---: |
+| Modeled three-hour base estimate (West US 3) | $5.98 |
+| Observed resource-group cost | **$10.19** |
+| Cost variance (observed minus modeled) | **+$4.21 (+70.4%)** |
+
+| Observed cost driver | Cost | Share of total |
+| --- | ---: | ---: |
+| SQL elastic pool (Business Critical Gen5, 4 vCores) | $8.20 | 80.5% |
+| Application Gateway WAF v2 | $1.41 | 13.8% |
+| Orders and Inventory VM scale sets ($0.18 each) | $0.36 | 3.5% |
+| Remaining infrastructure (networking, disks, DNS, Key Vault and monitoring) | $0.22 | 2.2% |
+| **Total** | **$10.19** | **100%** |
+
+**FinOps finding:** The SQL elastic pool was the dominant cost driver. Its observed $8.20 resource-level charge alone exceeded the entire modeled three-hour base estimate. The remaining infrastructure accounted for $1.99. The estimate used indicative SQL compute pricing and did not measure actual billable runtime, so the variance cannot be attributed to a particular pricing meter or deployment duration without a detailed cost export.
+
+**Cost-control recommendation:** Before a repeat deployment, validate the exact SQL service tier, region, licensing and storage meters against the subscription pricing; compare an eligible lower-cost SQL configuration if it still satisfies the lab requirements. Retain the original estimate for auditability, track actual resource-level consumption, and reconcile costs again after billing data settles. Terraform teardown was completed, as documented above. The observed figure is Azure consumption cost, not necessarily an out-of-pocket payment.
 
 ## Historical East US baseline component estimate
 
