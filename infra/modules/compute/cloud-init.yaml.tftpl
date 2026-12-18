@@ -1,0 +1,29 @@
+#cloud-config
+package_update: true
+packages:
+  - nginx
+write_files:
+  - path: /etc/nginx/sites-available/default
+    permissions: "0644"
+    content: |
+      server {
+        listen 80 default_server;
+        server_name _;
+
+        location = /healthz {
+          default_type text/plain;
+          return 200 "ok";
+        }
+
+        location ${app_path} {
+          default_type text/plain;
+          return 200 "${app_name} placeholder service";
+        }
+
+        location / {
+          default_type text/plain;
+          return 200 "${app_name} placeholder service";
+        }
+      }
+runcmd:
+  - [systemctl, enable, --now, nginx]

@@ -1,0 +1,10 @@
+# Copy this file to terraform.tfvars and replace the empty values before a future plan.
+# Terraform creates the Key Vault and self-signed certificate. Never add private keys,
+# certificate contents, passwords, or connection strings to this file.
+subscription_id                            = ""
+vm_admin_ssh_public_key                    = ""
+terraform_runner_public_ip_cidr            = "203.0.113.10/32"
+sql_tenant_id                              = ""
+sql_entra_admin_object_id                  = ""
+sql_entra_admin_login                      = ""
+sql_security_alert_email                   = ""
