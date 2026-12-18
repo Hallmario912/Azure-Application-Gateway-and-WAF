@@ -2,7 +2,7 @@
 
 ## Executive summary
 
-**The lab was deployed in West US 3 and [torn down](../screenshots/lab%20destroyed.png).** Terraform destroyed 39 resources. Azure Cost Management recorded **$10.19** for the lab resource group as of December 18, 2026. This is **$4.21 (70.4%) above** the modeled $5.98 three-hour estimate. Exact billable runtime and individual billing meters were not captured.
+**The lab was deployed in West US 3 and [torn down](../screenshots/lab%20destroyed.png).** Terraform destroyed 39 resources. Azure Cost Management recorded **$10.19** for the lab resource group as of December 18, 2026. This is **$4.21 (70.4%) above** the modeled $5.98 three-hour estimate. A subsequent product-level billing review identified a **$4.50 SQL licensing charge omitted from the original estimate** as the primary cause of the overrun. Exact billable runtime was not captured.
 
 Four `Standard_D2as_v7` VMs served the two routes. The Business Critical Gen5 pool used four vCores with zone redundancy disabled on the pool and both databases. The regional comparison records earlier candidate configurations. The [deployment log](troubleshooting/README.md) explains the changes.
 
@@ -14,7 +14,7 @@ SQL compute accounted for about 61% of the modeled three-hour total ($3.65 of $5
 | 3 hours | **about $5.98 plus Key Vault transaction charges** |
 | 730 hours (one month) | **about $1,455.44 plus Key Vault transaction charges** |
 
-The estimate includes the planned gateway, four VMs, SQL pool, networking, disks, and an illustrative monitoring/data-processing allowance. Variable charges depend on actual traffic and log volume. Rates and assumptions should be rechecked before deployment.
+The original estimate includes the planned gateway, four VMs, SQL pool compute and storage, networking, disks, and an illustrative monitoring/data-processing allowance. It omits SQL licensing, as confirmed in the reconciliation below. Variable charges depend on actual traffic and log volume. Rates and assumptions should be rechecked before deployment.
 
 ## Actual cost reconciliation — December 18, 2026
 
@@ -36,7 +36,32 @@ Azure Portal → Cost Management → Cost analysis → Resource groups → Decem
 | Remaining infrastructure (networking, disks, DNS, Key Vault and monitoring) | $0.22 | 2.2% |
 | **Total** | **$10.19** | **100%** |
 
-**FinOps finding:** The SQL elastic pool was the dominant cost driver. Its observed $8.20 resource-level charge alone exceeded the entire modeled three-hour base estimate. The remaining infrastructure accounted for $1.99. The estimate used indicative SQL compute pricing and did not measure actual billable runtime, so the variance cannot be attributed to a particular pricing meter or deployment duration without a detailed cost export.
+### Root cause: omitted SQL license meter
+
+Azure Portal → Cost Management → Cost analysis → Products → December 2026 → SQL Database → `sql-p22-xir9iu / epool-p22-xir9iu`.
+
+![Azure Cost Management product-level billing evidence: Business Critical SQL License $4.50, Compute Gen5 $3.65 and Storage $0.04 in West US 3.](../screenshots/project-22-sql-billing-meters.png)
+
+| SQL billing component | Modeled 3-hour cost | Observed cost |
+| --- | ---: | ---: |
+| Business Critical Compute Gen5 (vCore) | $3.65 | $3.65 |
+| Business Critical SQL License (vCore) | Not included | **$4.50** |
+| Business Critical data stored | $0.03 | $0.04 |
+| **SQL elastic pool total** | **$3.68** | **$8.20** |
+
+The three displayed billing lines sum to $8.19; the portal reports $8.20 at the resource level, a one-cent difference consistent with separately rounded line items.
+
+**Root cause:** The original estimate priced Gen5 compute and data storage but omitted the separate SQL license meter. The modeled compute amount matches the observed compute charge to the nearest cent. The $4.50 licensing charge more than explains the project's net $4.21 overrun; the remaining differences partially offset it.
+
+| Reconciled project estimate | USD |
+| --- | ---: |
+| Original three-hour estimate | $5.98 |
+| Add observed SQL licensing cost (retrospective adjustment) | +$4.50 |
+| **License-adjusted estimate** | **$10.48** |
+| Observed total | $10.19 |
+| Observed minus adjusted estimate | **-$0.29 (2.8% below adjusted estimate)** |
+
+The license-adjusted estimate is a retrospective reconciliation using the observed license charge, not an independent pre-deployment forecast. Exact billing quantities and runtime were not captured. The original estimate is retained below for auditability.
 
 **Cost-control recommendation:** Before a repeat deployment, validate the exact SQL service tier, region, licensing and storage meters against the subscription pricing; compare an eligible lower-cost SQL configuration if it still satisfies the lab requirements. Retain the original estimate for auditability, track actual resource-level consumption, and reconcile costs again after billing data settles. Terraform teardown was completed, as documented above. The observed figure is Azure consumption cost, not necessarily an out-of-pocket payment.
 
@@ -76,7 +101,7 @@ The exact Business Critical Gen5 4-vCore SQL meter was returned for each region 
 
 ## Modeled West US 3 full-stack estimate
 
-The estimate includes configured fixed resources and stated usage assumptions. The deployed gateway used a minimum of two and a maximum of three instances. The two billable capacity units below are an illustrative pricing assumption, separate from the autoscale instance count. Storage and daily usage allowances are prorated to the three-hour run.
+The original estimate includes configured fixed resources and stated usage assumptions. It excluded the separately billed SQL license meter; see the actual cost reconciliation above. The deployed gateway used a minimum of two and a maximum of three instances. The two billable capacity units below are an illustrative pricing assumption, separate from the autoscale instance count. Storage and daily usage allowances are prorated to the three-hour run.
 
 | Component | Assumption | Estimated hourly equivalent | 3 hours | 730 hours |
 | --- | --- | ---: | ---: | ---: |
@@ -91,7 +116,7 @@ The estimate includes configured fixed resources and stated usage assumptions. T
 | VM OS disks | 4 × Standard SSD E4 at $2.40/disk-month | $0.013151 | $0.039452 | $9.60 |
 | SQL data storage | Conservative assumption: all 32 GB stored at $0.25/GB-month | $0.010959 | $0.032877 | $8.00 |
 | Log Analytics ingestion | Assumed 1 GB/day × $2.30/GB | $0.095833 | $0.287500 | $69.96 |
-| **Base total** | Excludes Key Vault operation charges; hourly/monthly storage prorated | **$1.993758** | **$5.981274** | **$1,455.44** |
+| **Base total** | Excludes SQL license and Key Vault operation charges; hourly/monthly storage prorated | **$1.993758** | **$5.981274** | **$1,455.44** |
 
 The West US 3 VM and Application Gateway rates were returned by the Azure Retail Prices API. The SQL rate is carried forward from the prior West US 3 query, whose result was marked `isPrimaryMeterRegion=false`. The latest pricing lookup did not return matching West US 3 meters for Key Vault, disks, public IPs, SQL storage, NAT Gateway, Private Endpoint, or Log Analytics; those line items use previously recorded rates or explicit assumptions and should be verified before deployment. Azure Key Vault Standard has no fixed hourly vault charge in this estimate, but authenticated certificate and secret operations are billed per transaction; that variable charge is not included in the base total. This estimate excludes taxes, discounts, backup overages, and unmodeled bandwidth or traffic.
 
