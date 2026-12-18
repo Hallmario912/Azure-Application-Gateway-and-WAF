@@ -1,0 +1,31 @@
+// Run each block separately in Log Analytics. Select the test interval in the portal.
+// These examples use the AzureDiagnostics table observed in the lab.
+// In a shared workspace, filter _ResourceId to the gateway under review.
+
+// 1. Confirm that access and firewall records arrived.
+AzureDiagnostics
+| where Category in ("ApplicationGatewayAccessLog", "ApplicationGatewayFirewallLog")
+| summarize Records = count(), Latest = max(TimeGenerated) by Category
+
+// 2. Inspect numeric Host matches and anomaly-score blocks separately.
+AzureDiagnostics
+| where Category == "ApplicationGatewayFirewallLog"
+| where ruleId_s in ("920350", "949110")
+| project TimeGenerated, requestUri_s, ruleId_s, action_s, Message
+| order by TimeGenerated desc
+
+// 3. Isolate the temporary custom rule on Orders.
+AzureDiagnostics
+| where Category == "ApplicationGatewayFirewallLog"
+| where requestUri_s startswith "/orders/"
+| where ruleId_s == "BlockTestHeader" and action_s =~ "Blocked"
+| project TimeGenerated, requestUri_s, ruleId_s, action_s, Message
+| order by TimeGenerated desc
+
+// 4. Compare Orders responses with the client test timestamps.
+// Access records alone cannot identify the custom header.
+AzureDiagnostics
+| where Category == "ApplicationGatewayAccessLog"
+| where requestUri_s startswith "/orders/"
+| project TimeGenerated, requestUri_s, httpStatus_d
+| order by TimeGenerated desc

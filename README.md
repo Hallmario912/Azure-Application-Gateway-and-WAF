@@ -1,48 +1,41 @@
 ![Project 22 - Azure Application Gateway and WAF](screenshots/project-22-header.jpg)
 
-# Project 22: Azure Application Gateway + WAF
+# Project 22 · Azure Application Gateway and WAF
 
-**A Terraform portfolio project for a WAF-protected web tier, Orders and Inventory services, and private Azure SQL.**
+I used Terraform to deploy two private Linux scale sets behind Azure Application Gateway WAF v2 in West US 3. When I stopped Nginx on one Orders instance, **Orders still returned HTTP 200**. I also blocked a test request, traced the **403** to its WAF rule in Log Analytics and confirmed **200** after rollback.
 
-> **Status: Destroyed.** Terraform reported `Destroy complete! Resources: 39 destroyed.` The teardown is documented in the screenshot gallery below. The lab's deployed architecture and test results on this page are historical; Key Vault soft-delete and purge protection may retain deleted vault/certificate objects during the configured retention period.
+**Lab closed** · [39 resources destroyed](screenshots/lab%20destroyed.png) · [Deployment guide](docs/deployment.md) · [Troubleshooting](docs/troubleshooting/README.md) · [KQL](docs/queries.kql) · [FinOps](docs/finops-report.md)
 
-## Architecture (while deployed)
+## What I verified
 
-![Project 22 architecture diagram](screenshots/architecture-diagram.png)
-
-| Layer | Configuration during the lab |
+| Test | Evidence |
 | --- | --- |
-| Entry | Public HTTPS through Azure Application Gateway WAF v2 in Prevention mode |
-| Apps | Separate private Linux VM scale sets for Orders and Inventory |
-| Data | Orders and Inventory databases in a shared Business Critical Gen5, 4-vCore SQL elastic pool; zone redundancy is disabled |
-| Connectivity | Private endpoint between the application and SQL tiers |
-| TLS | Terraform-managed Standard Key Vault and self-signed PFX certificate; Application Gateway retrieves it with a user-assigned managed identity |
+| Path routing | [Orders](screenshots/orders-placeholder-response.png) and [Inventory](screenshots/inventory-placeholder-response.png) returned distinct Nginx responses. |
+| Single-instance failure | Healthy backends went from 4 to [3](screenshots/failover-orders-backend-health-one-unhealthy.png) and [back to 4](screenshots/failover-orders-all-backends-healthy.png). A [client request succeeded](screenshots/failover-orders-http-200-during-test.png) during the interruption. |
+| WAF enforcement | The same header produced [403](screenshots/waf-prevention-block-test.png) with the temporary rule enabled and [200](screenshots/waf-test-rule-rollback-verified.png) after rollback. The [firewall log](screenshots/waf-orders-blocked-log-detail.png) identifies the rule. |
+| SQL networking | Both scale sets resolved the private endpoint. [Inventory reached TCP 1433](screenshots/inventory-vmss-sql-tcp-connectivity.png). The placeholders did not authenticate to SQL or run queries. |
 
-### Request flow
+## Architecture
 
-`Internet → HTTPS/WAF → path-based routing → private app servers → private SQL endpoint`
+![Application Gateway routes HTTPS requests to two private scale sets. SQL connectivity was tested separately.](docs/architecture.svg)
 
-When deployed, the gateway routed `/orders/*` and `/inventory/*` to their corresponding application backends. Each VM scale set had two instances distributed across availability zones 2 and 3. Both paths returned HTTP 200.
+The gateway retrieved a self-signed certificate from Key Vault using a user-assigned managed identity with `Key Vault Secrets User`. TLS ended at the gateway. It forwarded `/orders/*` and `/inventory/*` over HTTP port 80 and probed `/healthz`. Unmatched paths defaulted to Orders. Each scale set had two instances observed in zones 2 and 3. Terraform allowed zones 1, 2 and 3.
 
-## Verification
+Both databases shared a Business Critical Gen5 elastic pool with four vCores. Azure rejected the initial zone-redundant request, so I disabled zone redundancy on the pool and both databases. The failure test covered one web server only.
 
-- **Routing and health:** `/orders/` and `/inventory/` returned HTTP 200; all four backend probes were healthy after testing.
-- **Failover:** stopping Nginx on one Orders instance left the route available through the other healthy backend. All four instances recovered after the scheduled restart.
-- **WAF and logs:** the test header was blocked with HTTP 403 while the temporary rule was enabled; after rollback it returned HTTP 200. Application Gateway access and firewall logs were queryable.
-- **SQL network path:** both databases were online; the approved private endpoint resolved from both scale sets, and TCP port 1433 was reachable from Inventory. SQL authentication and queries were not tested.
+## Threat model and limitations
 
-## Lab limitations
+Internet clients could send malicious HTTP requests to either route. Microsoft Default Rule Set 2.1 inspected requests in Prevention mode. A managed rule can contribute to an anomaly score, while a custom block rule can deny a matching request directly. Neither control enforces which orders a signed-in customer may view. Disabling SQL public access kept the database off the public network. An application would still need its own identity and database permissions.
 
-- The VM scale sets served Nginx placeholders, not application code connected to SQL.
-- The `project22.local` certificate is self-signed and not trusted by browsers or public clients.
-- SQL zone redundancy is disabled for the pool and databases. Key Vault public network access remains enabled behind default-deny rules for the Terraform runner `/32` and gateway subnet; no private endpoint is configured. The gateway identity has the `Key Vault Secrets User` role.
-- The last recorded Checkov scan reported 101 passed, 1 failed (`CKV2_AZURE_32`), and 4 skipped.
+- **Certificate trust.** The smoke tests used `curl -k` because the lab certificate was self-signed. They established routing and response status only.
+- **Key Vault exception.** Checkov recorded **101 passed, 1 failed and 4 skipped**. I accepted `CKV2_AZURE_32` for this temporary lab to allow certificate operations from the Terraform runner without a private network connection. The vault had no private endpoint. Default-deny rules allowed the runner’s /32 and gateway subnet, with the trusted Azure services bypass enabled. RBAC limited certificate and secret access.
+- **Cleanup.** Key Vault soft delete and purge protection can retain deleted objects after Terraform teardown.
 
-## Cost and deployment notes
+## What I would do next
 
-See the [FinOps report](docs/finops-report.md) for pricing assumptions and runtime scenarios, and the [deployment log](docs/troubleshooting/README.md) for deployment history and validation details.
-
-Keep local inputs in the Git-ignored `infra/terraform.tfvars`. Never commit Terraform variable files, state, secrets, or private-key material.
+1. Replace the placeholders with services that use managed identities. Test an authorized SQL query and a denied cross-database request.
+2. Use a trusted certificate, validate backend TLS and move vault access to a private endpoint with private DNS and a connected deployment runner.
+3. Verify SQL zone redundancy in a supported configuration and test recovery separately from web-tier failover.
 
 ## Screenshots
 
@@ -196,7 +189,7 @@ The portal snapshot shows restricted public inbound and enabled public outbound 
 
 ![SQL server public network access is disabled](screenshots/sql-server-public-access-disabled.png)
 
-Public network access is disabled on the SQL server; application connectivity uses the configured private endpoint.
+Public network access is disabled on the SQL server; the private endpoint was approved for the network tests.
 
 ### SQL private endpoint connection
 

@@ -2,9 +2,13 @@
 
 ## Executive summary
 
-This is a planning estimate, not a quote or spending cap. The approved Terraform configuration now targets West US 3 with four `Standard_D2as_v7` instances across two VM scale sets, a 4-vCore zone-redundant Business Critical Gen5 elastic pool, and a Terraform-managed Key Vault with a self-signed TLS certificate. The estimate below uses a three-hour lab run; historical East US estimates and regional eligibility results are retained for context.
+**The lab was deployed in West US 3 and [torn down](../screenshots/lab%20destroyed.png).** Terraform destroyed 39 resources. The figures below are historical planning scenarios. Actual billed cost and total runtime were not captured here.
 
-| Approved West US 3 runtime scenario | Illustrative estimate |
+Four `Standard_D2as_v7` VMs served the two routes. The Business Critical Gen5 pool used four vCores with zone redundancy disabled on the pool and both databases. The regional comparison records earlier candidate configurations. The [deployment log](troubleshooting/README.md) explains the changes.
+
+SQL compute accounted for about 61% of the modeled three-hour total ($3.65 of $5.98). For a routing-only exercise, omitting SQL would save the largest line item but remove the private connectivity test.
+
+| Modeled West US 3 runtime scenario | Illustrative estimate |
 | --- | ---: |
 | Effective hourly cost under the usage assumptions below | **about $1.99/hour** |
 | 3 hours | **about $5.98 plus Key Vault transaction charges** |
@@ -14,7 +18,7 @@ The estimate includes the planned gateway, four VMs, SQL pool, networking, disks
 
 ## Historical East US baseline component estimate
 
-The following table records the original, blocked East US design for comparison; it is not the approved configuration.
+The following table records the original, blocked East US design for comparison; it is not the deployed configuration.
 
 | Component | Assumption | Estimated hourly equivalent | 3 hours | 730 hours |
 | --- | --- | ---: | ---: | ---: |
@@ -32,7 +36,7 @@ The following table records the original, blocked East US design for comparison;
 
 The modeled SQL Private Endpoint data-processing volume is zero because the current Nginx placeholders do not query SQL. No additional internet egress is modeled. The 1 GB/day log and NAT-processing figures are planning assumptions, not measured usage or Azure service limits.
 
-## Regional eligibility and compute comparison
+## Historical regional eligibility and compute comparison
 
 This table retains the read-only, subscription-eligible 4-vCore Business Critical options and lowest-cost VM candidate found in each region. VM prices are Linux, on-demand consumption rates; the subtotal includes only VM and SQL compute for three hours.
 
@@ -46,9 +50,9 @@ West US 3 was the lowest compute-only three-hour option among the regions checke
 
 The exact Business Critical Gen5 4-vCore SQL meter was returned for each region by the Retail Prices API, but the records were marked `isPrimaryMeterRegion=false`. Treat those figures as indicative retail rates and verify them in the Azure Pricing Calculator before deployment.
 
-## Approved West US 3 full-stack estimate
+## Modeled West US 3 full-stack estimate
 
-The estimate includes configured fixed resources and stated usage assumptions. The Application Gateway uses a fixed two-unit autoscale capacity (`min_capacity = max_capacity = 2`). Storage and daily usage allowances are prorated to the three-hour run.
+The estimate includes configured fixed resources and stated usage assumptions. The deployed gateway used a minimum of two and a maximum of three instances. The two billable capacity units below are an illustrative pricing assumption, separate from the autoscale instance count. Storage and daily usage allowances are prorated to the three-hour run.
 
 | Component | Assumption | Estimated hourly equivalent | 3 hours | 730 hours |
 | --- | --- | ---: | ---: | ---: |
@@ -73,7 +77,7 @@ The West US 3 VM and Application Gateway rates were returned by the Azure Retail
 - The SQL rate of $1.21774/hour for 4-vCore Business Critical Gen5 is indicative: the prior Retail Prices API records were marked `isPrimaryMeterRegion=false`. The latest lookup returned no matching SQL meter.
 - Key Vault Standard is charged for authenticated operations; the latest West US 3 pricing lookup returned no meter. The three-hour base estimate excludes that usage-based charge. The certificate is self-signed and stored as a PFX in the vault.
 - Standard public IP ($0.01/address-hour), Standard SSD E4 ($2.40/disk-month), SQL storage ($0.25/GB-month), Log Analytics ($2.30/GB), NAT Gateway ($0.045/hour and $0.045/GB processed), and Private Endpoint ($0.01/hour) are carried forward from the earlier estimate or treated as assumptions; matching West US 3 meters were not returned in the latest lookup.
-- Actual Application Gateway capacity and request load vary. The estimate uses the configured minimum/maximum capacity of two units.
+- Actual Application Gateway capacity and request load vary. Actual capacity-unit consumption was not measured.
 - Log Analytics ingestion is modeled at the configured 1 GB/day workspace quota. The quota limits ingestion; it is not a spending cap. Actual log volume could be lower, and data may be incomplete if the quota is reached.
 - SQL storage assumes the full 32 GB maximum is billable. Actual charges depend on the billing meter and data stored.
 - The scenario assumes exactly three billable hours for the short run. Azure billing granularity and partial-hour rules can make actual charges differ.
@@ -89,7 +93,7 @@ The West US 3 VM and Application Gateway rates were returned by the Azure Retail
 - The all-family quota scan found 109 family records with at least 8 available vCPUs in Central US and South Central US, and 113 in West US 3. Filtering for subscription-visible x64, 2-vCPU, at-least-8-GiB, three-zone IaaS sizes with at least 8 family vCPUs yielded 34, 16, and 42 candidate sizes in those regions respectively.
 - General Purpose 2-vCore capability was also returned without restriction in Central US, South Central US, West Central US, and West US 3, but it is not needed for the 4-vCore Business Critical alternative.
 - Keep runtime short and destroy resources after the exercise. Terraform will not stop or destroy them automatically.
-- No Terraform apply or Azure deployment has been run.
+- The completed lab used Terraform destroy. Check Cost Management after billing data settles and account for retained vault objects.
 
 ## Pricing references
 
