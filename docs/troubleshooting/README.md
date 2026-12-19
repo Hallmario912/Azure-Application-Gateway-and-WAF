@@ -4,6 +4,20 @@
 
 **Closed.** Terraform destroyed 39 resources after testing. The clean plan below describes the environment before the operational tests.
 
+## Incident log
+
+The table summarizes deployment failures and diagnostic issues. The detailed chronology and evidence are retained below.
+
+| # | Symptom | Error or observation | Root cause | Fix or verification | Prevention next time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | SQL elastic pool failed to deploy | `ProvisioningDisabled`: zone-redundant database/pool was unsupported for the request | The capability scan listed zone redundancy, but Azure rejected the actual provisioning request. The underlying rejection reason was not established beyond the error. | Set `zone_redundant = false` on the pool. Retained Business Critical Gen5, 4 vCores. | Treat regional capability results as preliminary eligibility evidence. Check exact SKU, subscription, region and zone settings, and attempt the exact provisioning request early within the approved lab budget. |
+| 2 | Orders and Inventory databases failed after pool creation | `ProvisioningDisabled`: database and elastic pool zone resilience must match | The pool had zone redundancy disabled while both databases still requested it. | Set `zone_redundant = false` on both databases. | Use a shared Terraform variable for the pool and databases so their zone-redundancy settings stay aligned. |
+| 3 | Application Gateway failed to create | `ApplicationGatewayMinCapacityMustBeLessThanMaxCapacityInAutoscaleConfiguration` (min 2, max 2) | Autoscale maximum equaled minimum. | Increased maximum capacity to 3. | Validate in Terraform that autoscale maximum is greater than minimum before apply. |
+| 4 | SQL server diagnostics were rejected | `BadRequest`: category `SQLSecurityAuditEvents` is not supported | The diagnostic category was configured at SQL server scope instead of database scope. | Moved diagnostic settings to each database. | Query supported diagnostic categories for each target resource before configuring diagnostics. |
+| 5 | Both VM scale sets failed to create | `InvalidParameter`: `Microsoft.Compute/EncryptionAtHost` was not enabled | The subscription feature was not registered. | Registered the feature and re-registered the Compute provider. Retained `encryption_at_host_enabled = true`. | Check required provider and feature registration, and confirm registration has completed before the first apply. |
+| 6 | Log Analytics returned 401, then queries returned no records | HTTP 401 and empty query results | Not established. Restricted workspace network access is an unverified hypothesis for the 401; the cause of the empty queries is also unconfirmed. | Later access allowed a category count showing five gateway access and three firewall records. The exact recovery action was not established. | Check IAM, network isolation and diagnostic settings. Confirm an allowed query path and identify populated tables before filtering. |
+| 7 | WAF log actions appeared contradictory | Rule `920350` showed `Matched`; rule `949110` showed `Blocked` | Separate observed events had different actions. A match alone does not establish a final block decision. | Correlated rule, path, action and timestamp; traced the controlled Orders 403 to `BlockTestHeader`. | Pair the client response with the relevant log entry and verify its rule, path, action and timestamp before diagnosing. |
+
 ## Regional selection
 
 The original East US design hit VM family quota and SQL provisioning restrictions. West US 3 offered enough quota for four `Standard_D2as_v7` instances (eight vCPUs) and a four-vCore Business Critical pool. The regional capability scan suggested zone redundancy was available. The actual provisioning request failed, so I changed the pool and both databases together.
@@ -28,7 +42,7 @@ These are read-only Azure SQL capability results for the active subscription:
 - **General Purpose:** A 2-vCore `GP_Gen5` capability with no restriction reason was returned in Central US, South Central US, West Central US, and West US 3. Zone redundancy was `true` in Central US, South Central US, and West US 3, and `false` in West Central US. East US 2 explicitly reported that General Purpose provisioning is restricted.
 - **Business Critical at 4 vCores:** `BC_Gen5` was returned with no restriction reason and `zoneRedundant=true` in Central US, South Central US, and West US 3. Each tier status was `Available`; East US, East US 2, North Central US, West US, and West US 2 continued to report provisioning restrictions. West Central US returned Business Critical at 4 vCores but without zone redundancy.
 - **General Purpose fallback:** A 2-vCore `GP_Gen5` capability with no restriction reason was returned in Central US, South Central US, West Central US, and West US 3. Zone redundancy was `true` in Central US, South Central US, and West US 3, and `false` in West Central US. East US 2 explicitly reported that General Purpose provisioning is restricted. It is not needed for the 4-vCore Business Critical candidates above.
-- The capability API confirms subscription eligibility, not deployment-time capacity. The scan itself made no changes.
+- The capability API provides preliminary evidence of subscription eligibility. It does not guarantee a successful provisioning request or deployment-time capacity. The scan itself made no changes.
 
 ### Alternative VM family and cost scan
 
@@ -106,11 +120,42 @@ Final verification:
 
 ## Log Analytics access and empty results
 
-The [workspace returned 401](../../screenshots/log-analytics-logs-access-401.png). I treated authorization and data availability as separate questions. The screenshots do not establish a specific role assignment change or the exact cause of the empty queries.
+The [workspace returned 401](../../screenshots/log-analytics-logs-access-401.png). I treated authorization and data availability as separate questions. The screenshots do not establish a specific role assignment change, the cause of the 401, or the exact cause of the empty queries. Network isolation is a plausible but unverified hypothesis for the 401 because Terraform disabled public workspace queries and ingestion. The workspace later became accessible, but the exact recovery action was not established.
 
 Once I could query the workspace, a [category count](../../screenshots/application-gateway-logs-after-access.png) showed five access and three firewall records in the selected window. That established which table contained the events before I filtered by rule. For a repeat run, check **Log Analytics workspace → Access control (IAM) → Check access**, then **Network isolation** and the gateway’s **Diagnostic settings**. Terraform disables public workspace queries and ingestion. Confirm an allowed query path before testing.
 
-## WAF decisions and rollback
+<details>
+<summary>Earlier access and empty-query evidence</summary>
+
+### Application Gateway logs — before
+
+![Initial Application Gateway firewall log query with no results in the prior 24 hours](../../screenshots/application-gateway-logs-before.png)
+
+At the time of this capture, the `AGWFirewallLogs` query returned no results for the selected 24-hour range.
+
+### Application Gateway logs — follow-up check
+
+![Follow-up AzureDiagnostics query for ApplicationGatewayFirewallLog with no results in the prior 24 hours](../../screenshots/application-gateway-logs-after.png)
+
+This follow-up query filtered `AzureDiagnostics` to `ApplicationGatewayFirewallLog` and returned no results for the selected 24-hour range. By itself, this does not establish whether log ingestion is working.
+
+### Log Analytics Logs access
+
+![Log Analytics Logs page returns 401 authorization error; session ID is redacted](../../screenshots/log-analytics-logs-access-401.png)
+
+An earlier attempt to open the workspace Logs page returned HTTP 401. The exact cause remains unverified. A later capture confirms the workspace became accessible and log records were queryable.
+
+### Log Analytics workspace network isolation
+
+![Log Analytics workspace network isolation settings](../../screenshots/log-analytics-network-isolation.png)
+
+The portal snapshot shows restricted public inbound and enabled public outbound for ingestion and query access, with no network security perimeter associated. This configuration snapshot alone does not establish why the gateway log query returned no results.
+
+</details>
+
+## Operational validation
+
+### WAF decisions and rollback
 
 | Observation | Interpretation |
 | --- | --- |
@@ -121,7 +166,7 @@ Once I could query the workspace, a [category count](../../screenshots/applicati
 
 **Lesson learned.** Pair the client response with the rule, path, action and timestamp. A nearby blocked event on a different route can lead to the wrong diagnosis.
 
-## Orders interruption and recovery
+### Orders interruption and recovery
 
 I [stopped Nginx on instance 0](../../screenshots/failover-orders-instance-nginx-stopped.png) with a five-minute restart timer. The gateway marked [10.0.2.6 unhealthy](../../screenshots/failover-orders-backend-health-one-unhealthy.png). Both Inventory instances and the other Orders instance remained healthy. [Orders returned 200](../../screenshots/failover-orders-http-200-during-test.png) during the interruption. After the timer fired, [all four probes passed](../../screenshots/failover-orders-all-backends-healthy.png).
 
