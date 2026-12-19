@@ -2,6 +2,14 @@
 
 # Project 22 · Azure Application Gateway and WAF
 
+## Business scenario
+
+A fictional clothing retailer is moving its Orders and Inventory web services to Azure. An interruption to either service could disrupt order processing or inventory availability, while exposing backend servers and databases directly to the internet would create unnecessary security risk.
+
+The infrastructure must provide a single HTTPS entry point, route requests to the appropriate service, maintain web-tier availability during a single-instance failure, inspect incoming requests, and keep backend compute and database connectivity private. The lab models these requirements using Terraform and controlled test traffic.
+
+## Solution and verified outcomes
+
 I used Terraform to deploy two private Linux scale sets behind Azure Application Gateway WAF v2 in West US 3. When I stopped Nginx on one Orders instance, **Orders still returned HTTP 200**. I also blocked a test request, traced the **403** to its WAF rule in Log Analytics and confirmed **200** after rollback.
 
 The Orders and Inventory app tiers are intentionally stubbed with Nginx responses to isolate routing, WAF, backend health and private SQL connectivity tests.
