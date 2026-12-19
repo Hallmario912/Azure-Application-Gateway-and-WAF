@@ -6,7 +6,7 @@ I used Terraform to deploy two private Linux scale sets behind Azure Application
 
 The Orders and Inventory app tiers are intentionally stubbed with Nginx responses to isolate routing, WAF, backend health and private SQL connectivity tests.
 
-**Lab closed** · [39 resources destroyed](screenshots/lab%20destroyed.png) · [Deployment guide](docs/deployment.md) · [Troubleshooting](docs/troubleshooting/README.md) · [KQL](docs/queries.kql) · [FinOps](docs/finops-report.md)
+**Lab closed** · [39 resources destroyed](screenshots/lab%20destroyed.png) · [Deployment guide](docs/deployment.md) · [Runbook](docs/runbook.md) · [Troubleshooting](docs/troubleshooting/README.md) · [KQL](docs/queries.kql) · [FinOps](docs/finops-report.md)
 
 **Lab cost:** Azure Cost Management recorded **$10.19**, versus a modeled three-hour estimate of $5.98. The original estimate omitted a $4.50 SQL licensing charge. The four-vCore Business Critical pool accounted for $8.20 of the observed total. See the [cost reconciliation](docs/finops-report.md#actual-cost-reconciliation--december-18-2026).
 
