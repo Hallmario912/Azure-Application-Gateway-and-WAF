@@ -4,7 +4,11 @@
 
 I used Terraform to deploy two private Linux scale sets behind Azure Application Gateway WAF v2 in West US 3. When I stopped Nginx on one Orders instance, **Orders still returned HTTP 200**. I also blocked a test request, traced the **403** to its WAF rule in Log Analytics and confirmed **200** after rollback.
 
+The Orders and Inventory app tiers are intentionally stubbed with Nginx responses to isolate routing, WAF, backend health and private SQL connectivity tests.
+
 **Lab closed** · [39 resources destroyed](screenshots/lab%20destroyed.png) · [Deployment guide](docs/deployment.md) · [Troubleshooting](docs/troubleshooting/README.md) · [KQL](docs/queries.kql) · [FinOps](docs/finops-report.md)
+
+**Lab cost:** Azure Cost Management recorded **$10.19**, versus a modeled three-hour estimate of $5.98. The original estimate omitted a $4.50 SQL licensing charge. The four-vCore Business Critical pool accounted for $8.20 of the observed total. See the [cost reconciliation](docs/finops-report.md#actual-cost-reconciliation--december-18-2026).
 
 ## What I verified
 
@@ -102,17 +106,7 @@ After the scheduled restart, Application Gateway reported **4 of 4** backends he
 <details>
 <summary>WAF and observability</summary>
 
-### Application Gateway logs — before
-
-![Initial Application Gateway firewall log query with no results in the prior 24 hours](screenshots/application-gateway-logs-before.png)
-
-At the time of this capture, the `AGWFirewallLogs` query returned no results for the selected 24-hour range.
-
-### Application Gateway logs — follow-up check
-
-![Follow-up AzureDiagnostics query for ApplicationGatewayFirewallLog with no results in the prior 24 hours](screenshots/application-gateway-logs-after.png)
-
-This follow-up query filtered `AzureDiagnostics` to `ApplicationGatewayFirewallLog` and returned no results for the selected 24-hour range. By itself, this does not establish whether log ingestion is working.
+Earlier empty queries and the workspace access issue are documented with screenshots in the [incident log](docs/troubleshooting/README.md#log-analytics-access-and-empty-results).
 
 ### Application Gateway logs — after access
 
@@ -155,18 +149,6 @@ The rollback was subsequently verified with the same test request: `/orders/` wi
 ![After rollback, the X-Lab-Test blockme request returns HTTP 200](screenshots/waf-test-rule-rollback-verified.png)
 
 This confirms the test request is no longer blocked; it does not imply that the WAF is disabled or that other rules will not block different requests.
-
-### Log Analytics Logs access
-
-![Log Analytics Logs page returns 401 authorization error; session ID is redacted](screenshots/log-analytics-logs-access-401.png)
-
-An earlier attempt to open the workspace Logs page returned 401 because the signed-in identity lacked authorization to query it. A later capture confirms the workspace became accessible and log records are queryable.
-
-### Log Analytics workspace network isolation
-
-![Log Analytics workspace network isolation settings](screenshots/log-analytics-network-isolation.png)
-
-The portal snapshot shows restricted public inbound and enabled public outbound for ingestion and query access, with no network security perimeter associated. This configuration snapshot alone does not establish why the gateway log query returned no results.
 
 </details>
 
